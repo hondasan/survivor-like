@@ -5,17 +5,24 @@ import type {
   EnemyKind,
   GameEvent,
   GamePhase,
+  GraceZoneState,
   HazardKind,
   MetaUpgradeId,
+  PickupKind,
   ProjectileKind,
   SnapshotChest,
   SnapshotEnemy,
   SnapshotGem,
   SnapshotHazard,
+  SnapshotPickup,
   SnapshotPlayer,
   SnapshotProjectile,
+  SnapshotProp,
   WorldSnapshot,
 } from '../game/types';
+
+const PICKUP_KINDS: PickupKind[] = ['magnet', 'fever', 'heal', 'lightning'];
+const pickupKindToIdx = new Map<PickupKind, number>(PICKUP_KINDS.map((k, i) => [k, i]));
 
 const PROJECTILE_KINDS: ProjectileKind[] = [
   'slash',
@@ -53,6 +60,7 @@ export interface PackedSnapshot {
   nextLevelXp: number;
   totalRunesEarned: number;
   kills: number;
+  comboCount: number;
   bossName: string | null;
   bossHp: number;
   bossMaxHp: number;
@@ -67,6 +75,11 @@ export interface PackedSnapshot {
   gems: number[];
   /** [id, x10, y10, z10] */
   chests: number[];
+  /** [id, x10, y10, z10] */
+  props: number[];
+  /** [id, kindIdx, x10, y10, z10] */
+  pickups: number[];
+  graceZone: GraceZoneState | null;
 }
 
 export function packSnapshot(snap: WorldSnapshot): PackedSnapshot {
@@ -131,6 +144,22 @@ export function packSnapshot(snap: WorldSnapshot): PackedSnapshot {
     chests.push(c.id, Math.round(c.x * 10), Math.round(c.y * 10), Math.round(c.z * 10));
   }
 
+  const props: number[] = [];
+  for (const pr of snap.props) {
+    props.push(pr.id, Math.round(pr.x * 10), Math.round(pr.y * 10), Math.round(pr.z * 10));
+  }
+
+  const pickups: number[] = [];
+  for (const pk of snap.pickups) {
+    pickups.push(
+      pk.id,
+      pickupKindToIdx.get(pk.kind) ?? 0,
+      Math.round(pk.x * 10),
+      Math.round(pk.y * 10),
+      Math.round(pk.z * 10)
+    );
+  }
+
   return {
     tick: snap.tick,
     elapsed: snap.elapsed,
@@ -140,6 +169,7 @@ export function packSnapshot(snap: WorldSnapshot): PackedSnapshot {
     nextLevelXp: snap.nextLevelXp,
     totalRunesEarned: snap.totalRunesEarned,
     kills: snap.kills,
+    comboCount: snap.comboCount,
     bossName: snap.bossName,
     bossHp: snap.bossHp,
     bossMaxHp: snap.bossMaxHp,
@@ -149,6 +179,9 @@ export function packSnapshot(snap: WorldSnapshot): PackedSnapshot {
     hazards,
     gems,
     chests,
+    props,
+    pickups,
+    graceZone: snap.graceZone,
   };
 }
 
@@ -225,6 +258,27 @@ export function unpackSnapshot(packed: PackedSnapshot): WorldSnapshot {
     });
   }
 
+  const props: SnapshotProp[] = [];
+  for (let i = 0; i < (packed.props?.length ?? 0); i += 4) {
+    props.push({
+      id: packed.props[i],
+      x: packed.props[i + 1] / 10,
+      y: packed.props[i + 2] / 10,
+      z: packed.props[i + 3] / 10,
+    });
+  }
+
+  const pickups: SnapshotPickup[] = [];
+  for (let i = 0; i < (packed.pickups?.length ?? 0); i += 5) {
+    pickups.push({
+      id: packed.pickups[i],
+      kind: PICKUP_KINDS[packed.pickups[i + 1]] ?? 'magnet',
+      x: packed.pickups[i + 2] / 10,
+      y: packed.pickups[i + 3] / 10,
+      z: packed.pickups[i + 4] / 10,
+    });
+  }
+
   return {
     tick: packed.tick,
     elapsed: packed.elapsed,
@@ -234,6 +288,7 @@ export function unpackSnapshot(packed: PackedSnapshot): WorldSnapshot {
     nextLevelXp: packed.nextLevelXp,
     totalRunesEarned: packed.totalRunesEarned,
     kills: packed.kills,
+    comboCount: packed.comboCount ?? 0,
     bossName: packed.bossName,
     bossHp: packed.bossHp,
     bossMaxHp: packed.bossMaxHp,
@@ -243,6 +298,9 @@ export function unpackSnapshot(packed: PackedSnapshot): WorldSnapshot {
     hazards,
     gems,
     chests,
+    props,
+    pickups,
+    graceZone: packed.graceZone ?? null,
   };
 }
 

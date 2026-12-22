@@ -8,7 +8,7 @@ import {
 import type { AssetLoader } from './AssetLoader';
 
 export interface BuiltWorld {
-  update: (time: number, dt: number) => void;
+  update: (time: number, dt: number, elapsed?: number, hasBoss?: boolean) => void;
 }
 
 export function buildWorld(scene: THREE.Scene, assets: AssetLoader): BuiltWorld {
@@ -239,9 +239,37 @@ export function buildWorld(scene: THREE.Scene, assets: AssetLoader): BuiltWorld 
   const leaves = new THREE.Points(leafGeo, leafMat);
   scene.add(leaves);
 
+  const fogEarly = new THREE.Color(0x161410);
+  const fogMid = new THREE.Color(0x211810);
+  const fogLate = new THREE.Color(0x261111);
+  const skyEarly = new THREE.Color(0x101114);
+  const skyMid = new THREE.Color(0x1b140f);
+  const skyLate = new THREE.Color(0x220e0f);
+  const leafEarly = new THREE.Color(0xf0c970);
+  const leafLate = new THREE.Color(0xff9c5a);
+  const bgTmp = new THREE.Color();
+  const fogTmp = new THREE.Color();
+
   return {
-    update(time: number, dt: number) {
+    update(time: number, dt: number, elapsed = 0, hasBoss = false) {
       fogWallMat.uniforms.uTime.value = time;
+
+      // 経過時間に応じた空・霧・黄金樹のドラマチックな変化
+      if (elapsed < 240) {
+        const t = elapsed / 240;
+        bgTmp.lerpColors(skyEarly, skyMid, t);
+        fogTmp.lerpColors(fogEarly, fogMid, t);
+      } else {
+        const t = Math.min(1, (elapsed - 240) / 360);
+        bgTmp.lerpColors(skyMid, skyLate, t);
+        fogTmp.lerpColors(fogMid, fogLate, t);
+      }
+      if (scene.background instanceof THREE.Color) {
+        scene.background.copy(bgTmp);
+      }
+      if (scene.fog instanceof THREE.FogExp2) {
+        scene.fog.color.copy(fogTmp);
+      }
 
       if (graceFlame && graceLight) {
         graceFlame.scale.set(
@@ -252,13 +280,18 @@ export function buildWorld(scene: THREE.Scene, assets: AssetLoader): BuiltWorld 
         graceLight.intensity = 6.2 + Math.sin(time * 6.0) * 1.1;
       }
 
-      erdtreeMat.opacity = 0.88 + Math.sin(time * 0.7) * 0.06;
+      erdtreeMat.opacity = hasBoss
+        ? 0.98 + Math.sin(time * 3.0) * 0.04
+        : 0.86 + Math.sin(time * 0.7) * 0.06;
+      glowMat.opacity = hasBoss ? 0.22 + Math.sin(time * 2.5) * 0.05 : 0.12;
+      leafMat.color.lerpColors(leafEarly, leafLate, hasBoss ? 0.2 : Math.min(1, elapsed / 600));
 
+      const speedMult = hasBoss ? 1.85 : 1 + Math.min(0.8, elapsed / 600);
       const attr = leafGeo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < leafCount; i++) {
-        let x = attr.getX(i) + Math.sin(time * 0.6 + leafPhases[i]) * 1.2 * dt;
-        let y = attr.getY(i) - (0.65 + (i % 5) * 0.12) * dt;
-        let z = attr.getZ(i) + 0.55 * dt;
+        let x = attr.getX(i) + Math.sin(time * 0.6 + leafPhases[i]) * 1.3 * speedMult * dt;
+        let y = attr.getY(i) - (0.65 + (i % 5) * 0.12) * speedMult * dt;
+        let z = attr.getZ(i) + 0.55 * speedMult * dt;
         if (y < 0.4) {
           y = 22 + Math.random() * 5;
           x = (Math.random() - 0.5) * 140;

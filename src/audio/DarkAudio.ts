@@ -15,6 +15,9 @@ export class DarkAudioEngine {
   private bossMode = false;
   private lastRuneSfx = 0;
   private lastHitSfx = 0;
+  private lastEnemyHitSfx = 0;
+  private lastKillSfx = 0;
+  private runeStreak = 0;
 
   volume = 0.55;
   muted = false;
@@ -177,12 +180,50 @@ export class DarkAudioEngine {
         this.playTone(260, 95, 0.16, 'triangle', 0.12);
         break;
       case 'rune': {
-        if (now - this.lastRuneSfx < 0.075) return;
+        if (now - this.lastRuneSfx < 0.055) return;
+        if (now - this.lastRuneSfx > 0.42) {
+          this.runeStreak = 0;
+        } else {
+          this.runeStreak = Math.min(11, this.runeStreak + 1);
+        }
         this.lastRuneSfx = now;
-        const pitch = 880 + Math.random() * 240;
-        this.playTone(pitch, pitch * 1.15, 0.12, 'sine', 0.055);
+        const scale = [587.33, 659.25, 739.99, 880, 987.77, 1174.66, 1318.51, 1479.98, 1760, 1975.53, 2349.32, 2637.02];
+        const pitch = scale[this.runeStreak];
+        this.playTone(pitch, pitch * 1.04, 0.11, 'sine', 0.065);
         break;
       }
+      case 'hit': {
+        if (now - this.lastEnemyHitSfx < 0.045) return;
+        this.lastEnemyHitSfx = now;
+        this.playFilteredNoise(0.065, 1600, 480, 0.09);
+        this.playTone(210, 95, 0.055, 'triangle', 0.06);
+        break;
+      }
+      case 'crit': {
+        if (now - this.lastEnemyHitSfx < 0.045) return;
+        this.lastEnemyHitSfx = now;
+        this.playTone(1180, 620, 0.14, 'triangle', 0.12);
+        this.playFilteredNoise(0.085, 2800, 620, 0.11);
+        break;
+      }
+      case 'kill': {
+        if (now - this.lastKillSfx < 0.05) return;
+        this.lastKillSfx = now;
+        this.playTone(165, 58, 0.11, 'sawtooth', 0.085);
+        this.playFilteredNoise(0.11, 950, 180, 0.11);
+        break;
+      }
+      case 'pot_break':
+        this.playFilteredNoise(0.18, 2200, 520, 0.22);
+        this.playTone(420, 140, 0.12, 'triangle', 0.14);
+        break;
+      case 'lightning':
+        this.playFilteredNoise(0.42, 3200, 140, 0.34);
+        this.playTone(180, 38, 0.45, 'sawtooth', 0.24);
+        break;
+      case 'fever':
+        this.playArpeggio([293.66, 440, 587.33, 739.99, 880, 1174.66], 0.065, 0.55, 0.14);
+        break;
       case 'hurt': {
         if (now - this.lastHitSfx < 0.12) return;
         this.lastHitSfx = now;

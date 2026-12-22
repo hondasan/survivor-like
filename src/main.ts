@@ -21,6 +21,7 @@ import { ThreeRenderer } from './render/ThreeRenderer';
 import { GameHUD } from './ui/GameHUD';
 import { Overlays } from './ui/Overlays';
 import { TitleScreen } from './ui/TitleScreen';
+import { TouchControls } from './ui/TouchControls';
 
 type AppMode = 'title' | 'solo' | 'coop_host' | 'coop_guest';
 
@@ -40,6 +41,22 @@ let sim: GameSimulation | null = null;
 let latestGuestSnapshot: WorldSnapshot | null = null;
 let remoteInput: ClientInput = { moveX: 0, moveZ: 0, yaw: 0 };
 let resultRecorded = false;
+let currentSnapshot: WorldSnapshot | null = null;
+
+const touchControls = new TouchControls(appRoot, {
+  isActive: () => appMode !== 'title' && overlays.getMode() === 'none',
+  onRotate: (deltaRad) => renderer.smartCamera.rotateBy(deltaRad),
+  onZoom: (delta) => renderer.smartCamera.adjustZoom(delta),
+});
+
+function resetCameraBehindLocal(): void {
+  const snap = currentSnapshot;
+  if (!snap) return;
+  const p = snap.players.find((pl) => pl.id === localPlayerId);
+  if (p) {
+    renderer.smartCamera.resetBehind(p.facingX, p.facingZ);
+  }
+}
 
 const keys: KeyState = {
   forward: false,
@@ -173,6 +190,9 @@ const hud = new GameHUD(audio.volume, audio.muted, {
   onTogglePause() {
     togglePauseAction();
   },
+  onResetCamera() {
+    resetCameraBehindLocal();
+  },
 });
 
 const overlays = new Overlays({
@@ -215,6 +235,8 @@ function startSoloMatch(): void {
   resultRecorded = false;
   latestGuestSnapshot = null;
   renderer.smartCamera.yaw = 0;
+  renderer.damageNumbers.clear();
+  touchControls.reset();
 
   sim = new GameSimulation([
     {
@@ -236,6 +258,8 @@ function startCoopMatch(players: LobbyPlayerInfo[]): void {
   resultRecorded = false;
   latestGuestSnapshot = null;
   renderer.smartCamera.yaw = 0;
+  renderer.damageNumbers.clear();
+  touchControls.reset();
   remoteInput = { moveX: 0, moveZ: 0, yaw: 0 };
 
   if (p2p.role === 'host') {
@@ -318,6 +342,8 @@ function handleEvents(events: GameEvent[]): void {
       } else {
         hud.showBanner(ev.title ?? '協力霊が宝箱を開けた', ev.subtitle);
       }
+    } else if (ev.type === 'grace_complete' && ev.title) {
+      hud.showBanner(ev.title, ev.subtitle);
     } else if (ev.type === 'player_down') {
       hud.showBanner('霊碑化', '相方の接近か時間経過で復活する');
     } else if (ev.type === 'player_revive') {
@@ -358,6 +384,8 @@ window.addEventListener('keydown', (e) => {
   setKey(e.code, true);
   if (e.code === 'Escape' || e.code === 'KeyP') {
     togglePauseAction();
+  } else if (e.code === 'KeyR') {
+    resetCameraBehindLocal();
   }
   if (overlays.getMode() === 'level_up') {
     if (e.code === 'Digit1') {
@@ -431,7 +459,7 @@ function loop(now: number): void {
   if (appMode === 'title') {
     renderer.renderTitlePreview(dt);
   } else if ((appMode === 'solo' || appMode === 'coop_host') && sim) {
-    const move = renderer.smartCamera.getMoveVector(keys);
+    const move = renderer.smartCamera.getMoveVector(keys, touchControls.analogX, touchControls.analogZ);
     sim.setInput(localPlayerId, {
       moveX: move.moveX,
       moveZ: move.moveZ,
@@ -454,6 +482,10 @@ function loop(now: number): void {
     }
 
     const snap = sim.getSnapshot();
+    currentSnapshot = snap;
+    if (snap.phase !== 'playing') {
+      touchControls.reset();
+    }
     if (appMode === 'coop_host') {
       snapshotSendTimer += dt;
       if (snapshotSendTimer >= 0.05) {
@@ -470,7 +502,7 @@ function loop(now: number): void {
     inputSendTimer += dt;
     if (inputSendTimer >= 0.033) {
       inputSendTimer = 0;
-      const move = renderer.smartCamera.getMoveVector(keys);
+      const move = renderer.smartCamera.getMoveVector(keys, touchControls.analogX, touchControls.analogZ);
       p2p.sendInput({
         moveX: move.moveX,
         moveZ: move.moveZ,
@@ -479,6 +511,10 @@ function loop(now: number): void {
     }
 
     if (latestGuestSnapshot) {
+      currentSnapshot = latestGuestSnapshot;
+      if (latestGuestSnapshot.phase !== 'playing') {
+        touchControls.reset();
+      }
       renderer.renderSnapshot(latestGuestSnapshot, localPlayerId, keys, dt, true);
       const threat = renderer.computeRearThreat(latestGuestSnapshot, localPlayerId);
       hud.update(latestGuestSnapshot, localPlayerId, renderer.smartCamera.yaw, threat);

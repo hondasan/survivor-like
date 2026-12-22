@@ -233,7 +233,49 @@ async function generateChestAndGrace() {
     <ellipse cx="192" cy="164" rx="58" ry="12" fill="none" stroke="#ffe7a0" stroke-width="4" opacity="0.78"/>
   </svg>`;
   await sharp(Buffer.from(graceSvg)).webp({ quality: 90, alphaQuality: 95 }).toFile(path.join(OUT_DIR, 'obj_grace.webp'));
-  console.log('[OK] Procedural obj_chest.webp & obj_grace.webp');
+
+  const potSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384">
+    <defs>
+      <radialGradient id="pg" cx="50%" cy="54%" r="46%">
+        <stop offset="0%" stop-color="#ffe899" stop-opacity="0.72"/>
+        <stop offset="50%" stop-color="#c89336" stop-opacity="0.22"/>
+        <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <circle cx="192" cy="206" r="158" fill="url(#pg)"/>
+    <ellipse cx="192" cy="222" rx="94" ry="104" fill="#5e4b38" stroke="#2c2116" stroke-width="7"/>
+    <ellipse cx="192" cy="218" rx="82" ry="88" fill="#735b43" opacity="0.65"/>
+    <rect x="132" y="96" width="120" height="38" rx="10" fill="#4f3e2d" stroke="#c8a96e" stroke-width="5"/>
+    <ellipse cx="192" cy="96" rx="64" ry="16" fill="#2c2116" stroke="#e0c27d" stroke-width="4"/>
+    <path d="M138 176 L168 206 L154 248 L178 286" fill="none" stroke="#ffeb99" stroke-width="5" stroke-linecap="round"/>
+    <path d="M238 168 L216 208 L244 242" fill="none" stroke="#ffd86e" stroke-width="4" stroke-linecap="round"/>
+    <ellipse cx="192" cy="218" rx="92" ry="14" fill="none" stroke="#b89652" stroke-width="4" opacity="0.8"/>
+  </svg>`;
+  await sharp(Buffer.from(potSvg)).webp({ quality: 90, alphaQuality: 95 }).toFile(path.join(OUT_DIR, 'obj_pot.webp'));
+
+  const scarabSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384">
+    <defs>
+      <radialGradient id="sg" cx="50%" cy="48%" r="48%">
+        <stop offset="0%" stop-color="#fff4b8" stop-opacity="0.9"/>
+        <stop offset="42%" stop-color="#f0b842" stop-opacity="0.45"/>
+        <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <circle cx="192" cy="192" r="168" fill="url(#sg)"/>
+    <!-- 脚 -->
+    <path d="M110 176 L62 152 M106 210 L56 212 M116 244 L72 276 M274 176 L322 152 M278 210 L328 212 M268 244 L312 276" stroke="#805e20" stroke-width="10" stroke-linecap="round"/>
+    <!-- 黄金の球体 -->
+    <circle cx="192" cy="192" r="78" fill="#d9a43b" stroke="#fff0b0" stroke-width="6"/>
+    <ellipse cx="192" cy="184" rx="58" ry="64" fill="#f5cc66" opacity="0.82"/>
+    <path d="M192 114 L192 270" stroke="#7d5816" stroke-width="5"/>
+    <circle cx="164" cy="158" r="16" fill="#fffbe0" opacity="0.78"/>
+    <!-- 甲虫の頭部 -->
+    <ellipse cx="192" cy="272" rx="34" ry="26" fill="#4f3915" stroke="#e5c068" stroke-width="4"/>
+    <path d="M168 292 L152 322 M216 292 L232 322" stroke="#e5c068" stroke-width="7" stroke-linecap="round"/>
+  </svg>`;
+  await sharp(Buffer.from(scarabSvg)).webp({ quality: 90, alphaQuality: 95 }).toFile(path.join(OUT_DIR, 'enemy_scarab.webp'));
+
+  console.log('[OK] Procedural obj_chest.webp, obj_grace.webp, obj_pot.webp & enemy_scarab.webp');
 }
 
 async function generateWeaponIcons() {

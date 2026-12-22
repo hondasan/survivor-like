@@ -20,39 +20,40 @@ function emptyKeys(): KeyState {
 }
 
 describe('SmartCamera', () => {
-  it('移動方向へ強めに背後追従して収束する', () => {
+  it('移動中はカメラが勝手に回転せず、狙った方向へ真っ直ぐ移動できる', () => {
     const camCtrl = new SmartCamera();
     const cam = new THREE.PerspectiveCamera(56, 1, 0.2, 300);
     const keys = { ...emptyKeys(), right: true };
+    const initialYaw = camCtrl.yaw;
 
-    // 右方向 (+X, 0) へ移動中のプレイヤー
     for (let i = 0; i < 90; i++) {
-      camCtrl.update(cam, 0, 0, 0, keys, 1 / 60, 1, 0, true);
+      camCtrl.update(cam, 0, 0, 0, keys, 1 / 60);
     }
-    const desiredYaw = Math.atan2(-1, 0);
-    const diff = Math.abs(Math.atan2(Math.sin(desiredYaw - camCtrl.yaw), Math.cos(desiredYaw - camCtrl.yaw)));
-    expect(diff).toBeLessThan(0.08);
+    expect(camCtrl.yaw).toBe(initialYaw);
   });
 
-  it('Sキー押しっぱなし時は入力基準yawがロックされて移動方向が反転暴走しない', () => {
+  it('手動回転rotateByと背後リセットresetBehindが正しく動作する', () => {
     const camCtrl = new SmartCamera();
     const cam = new THREE.PerspectiveCamera(56, 1, 0.2, 300);
-    const keys = { ...emptyKeys(), backward: true };
 
-    const firstMove = camCtrl.getMoveVector(keys);
-    expect(firstMove.moveZ).toBeCloseTo(1, 3);
+    camCtrl.rotateBy(0.8);
+    expect(camCtrl.yaw).toBeCloseTo(0.8, 4);
 
-    // カメラが180度近く背後へ回り込んでも、S押しっぱなし中は同じワールド方向(+Z)を保つ
-    for (let i = 0; i < 120; i++) {
-      const m = camCtrl.getMoveVector(keys);
-      expect(m.moveZ).toBeCloseTo(1, 3);
-      camCtrl.update(cam, 0, 0, i * 0.1, keys, 1 / 60, m.moveX, m.moveZ, true);
+    // キャラが東(+1, 0)を向いている状態で背後リセット
+    camCtrl.resetBehind(1, 0);
+    for (let i = 0; i < 60; i++) {
+      camCtrl.update(cam, 0, 0, 0, emptyKeys(), 1 / 60);
     }
+    const expected = Math.atan2(-1, 0);
+    const diff = Math.abs(Math.atan2(Math.sin(expected - camCtrl.yaw), Math.cos(expected - camCtrl.yaw)));
+    expect(diff).toBeLessThan(0.03);
+  });
 
-    // カメラ自身は +Z 進行方向の背後 (yaw ≈ ±π) へ綺麗に回り込んでいる
-    const desiredYaw = Math.atan2(0, -1);
-    const diff = Math.abs(Math.atan2(Math.sin(desiredYaw - camCtrl.yaw), Math.cos(desiredYaw - camCtrl.yaw)));
-    expect(diff).toBeLessThan(0.1);
+  it('アナログ仮想スティック入力がカメラ基準の移動ベクトルに変換される', () => {
+    const camCtrl = new SmartCamera();
+    const m = camCtrl.getMoveVector(emptyKeys(), 0.7, -0.5);
+    expect(m.moveX).toBeCloseTo(0.7, 3);
+    expect(m.moveZ).toBeCloseTo(-0.5, 3);
   });
 
   it('ホイールズーム距離が5.5m〜14.0mの範囲にクランプされる', () => {

@@ -26,7 +26,10 @@ export type EnemyKind =
   | 'boss_crucible'
   | 'boss_scion'
   | 'boss_godskin'
-  | 'boss_demigod';
+  | 'boss_demigod'
+  | 'gold_scarab';
+
+export type PickupKind = 'magnet' | 'fever' | 'heal' | 'lightning';
 
 export type GamePhase =
   | 'playing'
@@ -109,6 +112,7 @@ export interface PlayerState {
   reviveProgress: number; // 0..1
   invulnTimer: number;
   hitFlash: number;
+  feverTimer: number;
   walkPhase: number;
   weapons: WeaponSlot[];
   talismans: TalismanSlot[];
@@ -210,6 +214,7 @@ export interface RuneGemState {
   z: number;
   value: number;
   tier: 0 | 1 | 2;
+  magnetized?: boolean;
 }
 
 export interface ChestState {
@@ -217,6 +222,33 @@ export interface ChestState {
   x: number;
   y: number;
   z: number;
+}
+
+export interface PropState {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  hp: number;
+}
+
+export interface PickupState {
+  id: number;
+  kind: PickupKind;
+  x: number;
+  y: number;
+  z: number;
+  life: number;
+}
+
+export interface GraceZoneState {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  progress: number; // 0..1
+  timeLeft: number;
 }
 
 export interface WorldObstacle {
@@ -249,7 +281,11 @@ export interface GameEvent {
     | 'miniboss_spawn'
     | 'victory'
     | 'defeat'
-    | 'wave_banner';
+    | 'wave_banner'
+    | 'pot_break'
+    | 'pickup'
+    | 'lightning_strike'
+    | 'grace_complete';
   x?: number;
   y?: number;
   z?: number;
@@ -259,6 +295,8 @@ export interface GameEvent {
   sfx?: string;
   playerId?: string;
   weaponId?: WeaponId;
+  pickupKind?: PickupKind;
+  targets?: { x: number; y: number; z: number }[];
   evolved?: boolean;
   bonusXp?: number;
   title?: string;
@@ -279,6 +317,7 @@ export interface SnapshotPlayer {
   downed: boolean;
   reviveProgress: number;
   hitFlash: number;
+  feverTimer: number;
   walkPhase: number;
   weapons: { id: WeaponId; level: number; evolved: boolean }[];
   talismans: { id: TalismanId; level: number }[];
@@ -341,6 +380,21 @@ export interface SnapshotChest {
   z: number;
 }
 
+export interface SnapshotProp {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface SnapshotPickup {
+  id: number;
+  kind: PickupKind;
+  x: number;
+  y: number;
+  z: number;
+}
+
 export interface WorldSnapshot {
   tick: number;
   elapsed: number;
@@ -350,6 +404,7 @@ export interface WorldSnapshot {
   nextLevelXp: number;
   totalRunesEarned: number;
   kills: number;
+  comboCount: number;
   bossName: string | null;
   bossHp: number;
   bossMaxHp: number;
@@ -359,6 +414,9 @@ export interface WorldSnapshot {
   hazards: SnapshotHazard[];
   gems: SnapshotGem[];
   chests: SnapshotChest[];
+  props: SnapshotProp[];
+  pickups: SnapshotPickup[];
+  graceZone: GraceZoneState | null;
 }
 
 export interface MetaProgress {

@@ -21,12 +21,16 @@ import type {
   EnemyState,
   GameEvent,
   GamePhase,
+  GraceZoneState,
   HazardKind,
   HazardState,
   MetaUpgradeId,
+  PickupKind,
+  PickupState,
   PlayerState,
   ProjectileKind,
   ProjectileState,
+  PropState,
   RuneGemState,
   UpgradeChoice,
   WorldSnapshot,
@@ -40,6 +44,8 @@ const BASE_REVIVE_SECONDS = 20;
 const ALLY_REVIVE_RADIUS = 4.6;
 const ALLY_REVIVE_SPEED_MULT = 4.0;
 const PLAYER_RADIUS = 0.65;
+const COMBO_RESET_SEC = 3.8;
+const GRACE_CAPTURE_SEC = 5.0;
 
 export interface PlayerInitConfig {
   id: string;
@@ -54,9 +60,11 @@ export class GameSimulation {
   elapsed = 0;
   teamLevel = 1;
   teamXp = 0;
-  nextLevelXp = 45;
+  nextLevelXp = 42;
   totalRunesEarned = 0;
   kills = 0;
+  comboCount = 0;
+  private comboTimer = 0;
 
   players: PlayerState[] = [];
   enemies: EnemyState[] = [];
@@ -64,11 +72,18 @@ export class GameSimulation {
   hazards: HazardState[] = [];
   gems: RuneGemState[] = [];
   chests: ChestState[] = [];
+  props: PropState[] = [];
+  pickups: PickupState[] = [];
+  graceZone: GraceZoneState | null = null;
 
   private inputs = new Map<string, ClientInput>();
   private events: GameEvent[] = [];
   private nextEntityId = 1;
-  private spawnTimer = 0.4;
+  private spawnTimer = 0.35;
+  private potRespawnTimer = 10;
+  private nextGraceZoneSec = 35;
+  private nextScarabSec = 55;
+  private nextRingRushSec = 50;
   private spawnedMiniBosses = new Set<number>();
   private finalBossSpawned = false;
   private finalBossId: number | null = null;
@@ -100,13 +115,14 @@ export class GameSimulation {
         reviveProgress: 0,
         invulnTimer: 1.5,
         hitFlash: 0,
+        feverTimer: 0,
         walkPhase: 0,
         weapons: [
           {
             id: def.startWeapon,
             level: 1,
             evolved: false,
-            cooldown: 0.25,
+            cooldown: 0.2,
           },
         ],
         talismans: [],
@@ -120,7 +136,7 @@ export class GameSimulation {
           cooldownMult: def.cooldownMult,
           areaMult: def.areaMult,
           xpMult: 1,
-          pickupRadius: 4.5,
+          pickupRadius: 5.0,
           regenPerSec: def.regenPerSec,
           armor: def.baseArmor,
           reviveMult: 1,
@@ -129,6 +145,11 @@ export class GameSimulation {
       this.recomputePlayerStats(p, true);
       this.players.push(p);
     });
+
+    // 初期の「光る古代の壺」を周囲に5個配置
+    for (let i = 0; i < 5; i++) {
+      this.spawnPotAroundPlayer(12 + Math.random() * 20);
+    }
   }
 
   recomputePlayerStats(player: PlayerState, healDiff = false): void {
@@ -143,7 +164,7 @@ export class GameSimulation {
       cooldownMult: def.cooldownMult * Math.max(0.5, 1 - (m.mind ?? 0) * 0.05),
       areaMult: def.areaMult,
       xpMult: 1 + (m.arcane ?? 0) * 0.12,
-      pickupRadius: 4.6 * (1 + (m.arcane ?? 0) * 0.12),
+      pickupRadius: 5.0 * (1 + (m.arcane ?? 0) * 0.12),
       regenPerSec: def.regenPerSec * (1 + (m.grace ?? 0) * 0.2),
       armor: def.baseArmor,
       reviveMult: 1 + (m.grace ?? 0) * 0.2,
@@ -225,11 +246,22 @@ export class GameSimulation {
     this.tick++;
     this.elapsed += dt;
 
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) {
+        this.comboCount = 0;
+      }
+    }
+
     this.updateWaveSpawning(dt);
+    this.updateEventsAndProps(dt);
     this.updatePlayers(dt);
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
     this.updateHazards(dt);
+    this.updateProps();
+    this.updatePickups(dt);
+    this.updateGraceZone(dt);
     this.updateGems(dt);
     this.updateChests();
 
@@ -247,6 +279,260 @@ export class GameSimulation {
       if (this.elapsed >= WAVES[i].startSec) idx = i;
     }
     return idx;
+  }
+
+  private updateEventsAndProps(dt: number): void {
+    // 光る壺の定期補充
+    this.potRespawnTimer -= dt;
+    if (this.potRespawnTimer <= 0) {
+      this.potRespawnTimer = 12;
+      if (this.props.length < 6) {
+        this.spawnPotAroundPlayer(14 + Math.random() * 22);
+      }
+    }
+
+    // 祝福の陣制圧イベント
+    if (!this.graceZone && this.elapsed >= this.nextGraceZoneSec) {
+      this.nextGraceZoneSec = this.elapsed + 65;
+      const anchor = this.players.find((p) => !p.downed) ?? this.players[0];
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 18 + Math.random() * 10;
+      const raw = resolveObstacleCollision(
+        (anchor?.x ?? 0) + Math.cos(ang) * dist,
+        (anchor?.z ?? 0) + Math.sin(ang) * dist,
+        5.0
+      );
+      this.graceZone = {
+        id: this.nextEntityId++,
+        x: raw.x,
+        y: getTerrainHeight(raw.x, raw.z),
+        z: raw.z,
+        radius: 4.6,
+        progress: 0,
+        timeLeft: 45,
+      };
+      this.emitEvent({
+        type: 'wave_banner',
+        title: '祝福の陣が出現',
+        subtitle: '光の柱に5秒留まれば大ルーンを得る',
+      });
+      this.emitSfx('bell');
+    }
+
+    // 逃げる黄金スカラベ
+    if (this.elapsed >= this.nextScarabSec) {
+      this.nextScarabSec = this.elapsed + 80;
+      this.spawnEnemyAroundPlayer('gold_scarab', 1.0 + this.elapsed / 600, 18);
+      this.emitEvent({
+        type: 'wave_banner',
+        title: '黄金スカラベが現れた',
+        subtitle: '逃がさず討てば全ルーンが引き寄せられる',
+      });
+      this.emitSfx('rune');
+    }
+
+    // リング包囲ラッシュ
+    if (this.elapsed >= this.nextRingRushSec) {
+      this.nextRingRushSec = this.elapsed + 75;
+      const anchor = this.players.find((p) => !p.downed) ?? this.players[0];
+      const wave = WAVES[this.getCurrentWaveIndex()];
+      const count = 24;
+      const kind: EnemyKind = this.elapsed > 240 ? 'soldier' : 'hollow';
+      for (let i = 0; i < count; i++) {
+        if (this.enemies.length >= MAX_ENEMIES) break;
+        const ang = (Math.PI * 2 * i) / count;
+        this.spawnEnemy(
+          kind,
+          (anchor?.x ?? 0) + Math.cos(ang) * 17.5,
+          (anchor?.z ?? 0) + Math.sin(ang) * 17.5,
+          wave.hpScale * 0.85
+        );
+      }
+      this.emitEvent({
+        type: 'wave_banner',
+        title: '亡者の包囲陣',
+        subtitle: '円陣を薙ぎ払い活路を開け',
+      });
+      this.emitSfx('boss_spawn');
+    }
+  }
+
+  spawnPot(x: number, z: number): PropState {
+    const resolved = resolveObstacleCollision(x, z, 1.0);
+    const prop: PropState = {
+      id: this.nextEntityId++,
+      x: resolved.x,
+      y: getTerrainHeight(resolved.x, resolved.z),
+      z: resolved.z,
+      hp: 1,
+    };
+    this.props.push(prop);
+    return prop;
+  }
+
+  private spawnPotAroundPlayer(dist: number): PropState {
+    const anchor = this.players.find((p) => !p.downed) ?? this.players[0];
+    const ang = Math.random() * Math.PI * 2;
+    return this.spawnPot((anchor?.x ?? 0) + Math.cos(ang) * dist, (anchor?.z ?? 0) + Math.sin(ang) * dist);
+  }
+
+  hitPropsInRadius(x: number, z: number, radius: number): void {
+    for (let i = this.props.length - 1; i >= 0; i--) {
+      const prop = this.props[i];
+      if (Math.hypot(prop.x - x, prop.z - z) <= radius + 0.9) {
+        this.breakPotAtIndex(i);
+      }
+    }
+  }
+
+  private breakPotAtIndex(idx: number): void {
+    const prop = this.props[idx];
+    if (!prop) return;
+    this.props.splice(idx, 1);
+    this.emitEvent({ type: 'pot_break', x: prop.x, y: prop.y + 0.8, z: prop.z });
+    this.emitSfx('pot_break', prop.x, prop.z);
+
+    // 4種ドロップ抽選（magnet 30%, fever 25%, heal 25%, lightning 20%）
+    const r = Math.random();
+    const kind: PickupKind = r < 0.3 ? 'magnet' : r < 0.55 ? 'fever' : r < 0.8 ? 'heal' : 'lightning';
+    this.spawnPickup(kind, prop.x, prop.z);
+  }
+
+  spawnPickup(kind: PickupKind, x: number, z: number): PickupState {
+    const pickup: PickupState = {
+      id: this.nextEntityId++,
+      kind,
+      x,
+      y: getTerrainHeight(x, z) + 0.8,
+      z,
+      life: 28,
+    };
+    this.pickups.push(pickup);
+    return pickup;
+  }
+
+  private updateProps(): void {
+    for (let i = this.props.length - 1; i >= 0; i--) {
+      const prop = this.props[i];
+      for (const p of this.players) {
+        if (p.downed) continue;
+        if (Math.hypot(p.x - prop.x, p.z - prop.z) <= 1.85) {
+          this.breakPotAtIndex(i);
+          break;
+        }
+      }
+    }
+  }
+
+  private updatePickups(dt: number): void {
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const pk = this.pickups[i];
+      pk.life -= dt;
+      if (pk.life <= 0) {
+        this.pickups.splice(i, 1);
+        continue;
+      }
+
+      for (const p of this.players) {
+        if (p.downed) continue;
+        if (Math.hypot(p.x - pk.x, p.z - pk.z) <= 2.3) {
+          this.applyPickup(pk, p);
+          this.pickups.splice(i, 1);
+          break;
+        }
+      }
+    }
+  }
+
+  applyPickup(pk: PickupState, picker: PlayerState): void {
+    this.emitEvent({
+      type: 'pickup',
+      pickupKind: pk.kind,
+      playerId: picker.id,
+      x: pk.x,
+      y: pk.y + 1.2,
+      z: pk.z,
+    });
+
+    switch (pk.kind) {
+      case 'magnet':
+        for (const g of this.gems) {
+          g.magnetized = true;
+        }
+        this.emitSfx('chest');
+        break;
+      case 'fever':
+        for (const p of this.players) {
+          if (!p.downed) p.feverTimer = Math.max(p.feverTimer, 8.0);
+        }
+        this.emitSfx('fever');
+        break;
+      case 'heal':
+        for (const p of this.players) {
+          if (p.downed) continue;
+          const ratio = p.id === picker.id ? 0.45 : 0.25;
+          p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * ratio));
+        }
+        this.emitSfx('revive');
+        break;
+      case 'lightning': {
+        const targets: { x: number; y: number; z: number }[] = [];
+        for (const e of this.enemies) {
+          if (e.hp <= 0) continue;
+          if (Math.hypot(e.x - picker.x, e.z - picker.z) <= 28) {
+            const dmg = e.isBoss || e.isMiniBoss ? 260 : 320;
+            this.damageEnemy(e, dmg, picker, true);
+            if (targets.length < 18) {
+              targets.push({ x: e.x, y: e.y, z: e.z });
+            }
+          }
+        }
+        this.emitEvent({ type: 'lightning_strike', targets });
+        this.emitSfx('lightning');
+        break;
+      }
+    }
+  }
+
+  private updateGraceZone(dt: number): void {
+    const z = this.graceZone;
+    if (!z) return;
+    z.timeLeft -= dt;
+    if (z.timeLeft <= 0) {
+      this.graceZone = null;
+      return;
+    }
+
+    const inside = this.players.some(
+      (p) => !p.downed && Math.hypot(p.x - z.x, p.z - z.z) <= z.radius
+    );
+    if (inside) {
+      z.progress = Math.min(1, z.progress + dt / GRACE_CAPTURE_SEC);
+      if (z.progress >= 1) {
+        this.chests.push({
+          id: this.nextEntityId++,
+          x: z.x,
+          y: z.y,
+          z: z.z,
+        });
+        for (const p of this.players) {
+          if (!p.downed) p.feverTimer = Math.max(p.feverTimer, 8.0);
+        }
+        this.addTeamXp(140);
+        this.emitEvent({
+          type: 'grace_complete',
+          x: z.x,
+          y: z.y + 1.5,
+          z: z.z,
+          title: '祝福を制圧した',
+          subtitle: '大ルーンの宝箱と黄金律フィーバーを獲得',
+        });
+        this.emitSfx('fever');
+        this.graceZone = null;
+      }
+    } else if (z.progress > 0) {
+      z.progress = Math.max(0, z.progress - dt * 0.08);
+    }
   }
 
   private updateWaveSpawning(dt: number): void {
@@ -306,7 +592,7 @@ export class GameSimulation {
             }
           }
           const hpMult = wave.hpScale * (this.players.length > 1 ? 1.25 : 1.0);
-          this.spawnEnemyAroundPlayer(chosen, hpMult, 20 + Math.random() * 14);
+          this.spawnEnemyAroundPlayer(chosen, hpMult, 18 + Math.random() * 14);
         }
       }
     }
@@ -359,9 +645,9 @@ export class GameSimulation {
     for (const p of this.players) {
       if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
       if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt * 4);
+      if (p.feverTimer > 0) p.feverTimer = Math.max(0, p.feverTimer - dt);
 
       if (p.downed) {
-        // バンサバCo-op式：時間経過＋相方の接近で蘇生
         let rate = 1 / BASE_REVIVE_SECONDS;
         for (const other of this.players) {
           if (other.id === p.id || other.downed) continue;
@@ -387,13 +673,12 @@ export class GameSimulation {
         continue;
       }
 
-      // 自然回復
       if (p.stats.regenPerSec > 0 && p.hp < p.maxHp) {
         p.hp = Math.min(p.maxHp, p.hp + p.stats.regenPerSec * dt);
       }
 
       const inp = this.inputs.get(p.id) ?? { moveX: 0, moveZ: 0, yaw: 0 };
-      const speed = p.stats.moveSpeed;
+      const speed = p.stats.moveSpeed * (p.feverTimer > 0 ? 1.25 : 1.0);
       p.vx = inp.moveX * speed;
       p.vz = inp.moveZ * speed;
 
@@ -410,8 +695,6 @@ export class GameSimulation {
       }
 
       p.y = getTerrainHeight(p.x, p.z);
-
-      // オート攻撃
       updatePlayerWeapons(this, p, dt);
     }
   }
@@ -432,7 +715,6 @@ export class GameSimulation {
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt * 5);
       if (e.contactCooldown > 0) e.contactCooldown -= dt;
 
-      // 黒炎などの持続ダメージ
       if (e.burnTimer > 0) {
         e.burnTimer -= dt;
         e.hp -= e.burnDps * dt;
@@ -443,7 +725,6 @@ export class GameSimulation {
         }
       }
 
-      // 最寄りの生存プレイヤーを狙う
       let target = alivePlayers[0];
       let minD = Math.hypot(target.x - e.x, target.z - e.z);
       for (let j = 1; j < alivePlayers.length; j++) {
@@ -460,47 +741,60 @@ export class GameSimulation {
         e.vx *= 0.85;
         e.vz *= 0.85;
       } else {
+        const def = ENEMY_DEFS[e.kind];
         const dx = target.x - e.x;
         const dz = target.z - e.z;
         const dist = Math.hypot(dx, dz) || 0.001;
         let dirX = dx / dist;
         let dirZ = dz / dist;
 
-        // 遠距離敵は近づきすぎたら少し留まる
-        const def = ENEMY_DEFS[e.kind];
+        // 黄金スカラベはプレイヤーから逃走する
+        if (def.isScarab) {
+          dirX = -dirX;
+          dirZ = -dirZ;
+          // 外縁付近では内側接線方向へ回り込む
+          const cDist = Math.hypot(e.x, e.z);
+          if (cDist > 68) {
+            const tx = -e.z / cDist;
+            const tz = e.x / cDist;
+            dirX = dirX * 0.25 + tx * 0.75;
+            dirZ = dirZ * 0.25 + tz * 0.75;
+          }
+        }
+
         let moveFactor = 1;
         if (def.ranged && dist < 11.5 && !e.isBoss) {
           moveFactor = 0.25;
         }
 
-        // 近傍敵との簡易分離（重なり防止）
         let sepX = 0;
         let sepZ = 0;
-        const checkStride = eCount > 120 ? 3 : 1;
-        for (let k = i % checkStride; k < eCount; k += checkStride) {
-          if (k === i) continue;
-          const other = this.enemies[k];
-          if (!other || other.hp <= 0) continue;
-          const ox = e.x - other.x;
-          const oz = e.z - other.z;
-          const minR = e.radius + other.radius;
-          const dSq = ox * ox + oz * oz;
-          if (dSq > 0.0001 && dSq < minR * minR) {
-            const d = Math.sqrt(dSq);
-            const push = (minR - d) / minR;
-            sepX += (ox / d) * push * 2.1;
-            sepZ += (oz / d) * push * 2.1;
+        if (!def.isScarab) {
+          const checkStride = eCount > 120 ? 3 : 1;
+          for (let k = i % checkStride; k < eCount; k += checkStride) {
+            if (k === i) continue;
+            const other = this.enemies[k];
+            if (!other || other.hp <= 0) continue;
+            const ox = e.x - other.x;
+            const oz = e.z - other.z;
+            const minR = e.radius + other.radius;
+            const dSq = ox * ox + oz * oz;
+            if (dSq > 0.0001 && dSq < minR * minR) {
+              const d = Math.sqrt(dSq);
+              const push = (minR - d) / minR;
+              sepX += (ox / d) * push * 2.1;
+              sepZ += (oz / d) * push * 2.1;
+            }
           }
         }
 
-        const desiredVx = (dirX * e.speed * moveFactor + sepX);
-        const desiredVz = (dirZ * e.speed * moveFactor + sepZ);
+        const desiredVx = dirX * e.speed * moveFactor + sepX;
+        const desiredVz = dirZ * e.speed * moveFactor + sepZ;
         e.vx += (desiredVx - e.vx) * Math.min(1, dt * 8);
         e.vz += (desiredVz - e.vz) * Math.min(1, dt * 8);
         e.facingX = dirX;
         e.walkPhase += dt * (4 + e.speed);
 
-        // 遠距離攻撃 & 大ボスの予兆範囲攻撃
         if (def.ranged && dist < 24) {
           e.attackTimer -= dt;
           if (e.attackTimer <= 0) {
@@ -529,7 +823,6 @@ export class GameSimulation {
           if (e.attackTimer <= 0) {
             e.attackTimer = 4.6;
             if (Math.random() < 0.5) {
-              // 衝撃波スラム
               this.spawnHazard({
                 kind: 'boss_slam',
                 x: target.x,
@@ -542,7 +835,6 @@ export class GameSimulation {
                 ownerId: `enemy_${e.id}`,
               });
             } else {
-              // 黄金の流星雨（3連テレグラフ）
               for (let m = 0; m < 3; m++) {
                 const ang = Math.random() * Math.PI * 2;
                 const rad = m === 0 ? 0 : 4.2 + Math.random() * 5.0;
@@ -570,12 +862,13 @@ export class GameSimulation {
       e.z = next.z;
       e.y = getTerrainHeight(e.x, e.z);
 
-      // プレイヤー接触ダメージ
-      for (const p of alivePlayers) {
-        const hitDist = e.radius + PLAYER_RADIUS * 0.85;
-        if (Math.hypot(p.x - e.x, p.z - e.z) <= hitDist && e.contactCooldown <= 0) {
-          e.contactCooldown = 0.7;
-          this.damagePlayer(p, e.damage);
+      if (e.damage > 0) {
+        for (const p of alivePlayers) {
+          const hitDist = e.radius + PLAYER_RADIUS * 0.85;
+          if (Math.hypot(p.x - e.x, p.z - e.z) <= hitDist && e.contactCooldown <= 0) {
+            e.contactCooldown = 0.7;
+            this.damagePlayer(p, e.damage);
+          }
         }
       }
     }
@@ -592,7 +885,6 @@ export class GameSimulation {
 
       const owner = this.players.find((p) => p.id === pr.ownerId);
 
-      // 軌道・挙動別更新
       if (pr.kind === 'spirit_orb' || pr.kind === 'tiche_orb') {
         if (!owner || owner.downed) {
           this.projectiles.splice(i, 1);
@@ -604,14 +896,13 @@ export class GameSimulation {
         pr.x = owner.x + Math.cos(pr.orbitAngle) * r;
         pr.z = owner.z + Math.sin(pr.orbitAngle) * r;
         pr.y = getTerrainHeight(pr.x, pr.z) + 1.25;
-        // 定期リセットで周回中に再びヒットできるようにする
         if (Math.floor(pr.life * 3) !== Math.floor((pr.life - dt) * 3)) {
           pr.hitIds.clear();
         }
       } else if (pr.kind === 'discus' || pr.kind === 'discus_triple') {
         if (!pr.returning && pr.life >= pr.maxLife * 0.45) {
           pr.returning = true;
-          pr.hitIds.clear(); // 帰り道で再ヒット
+          pr.hitIds.clear();
         }
         if (pr.returning && owner) {
           const dx = owner.x - pr.x;
@@ -630,7 +921,6 @@ export class GameSimulation {
         pr.angle += dt * 11;
         pr.y = getTerrainHeight(pr.x, pr.z) + 1.2;
       } else if (pr.kind === 'slash' || pr.kind === 'slash_blackflame') {
-        // 斬撃は即時判定済みのため見た目のみ残留
         continue;
       } else {
         pr.x += pr.vx * dt;
@@ -650,7 +940,9 @@ export class GameSimulation {
         continue;
       }
 
-      // 敵との当たり判定
+      // 壺の破壊判定
+      this.hitPropsInRadius(pr.x, pr.z, pr.radius);
+
       let destroyed = false;
       for (const e of this.enemies) {
         if (e.hp <= 0 || pr.hitIds.has(e.id)) continue;
@@ -721,8 +1013,8 @@ export class GameSimulation {
               }
             }
           } else {
-            // プレイヤー由来の火柱・爆発
             this.emitSfx(h.kind === 'death_burst' ? 'blackflame' : 'frenzy_boom', h.x, h.z);
+            this.hitPropsInRadius(h.x, h.z, h.radius);
             for (const e of this.enemies) {
               if (e.hp <= 0) continue;
               if (Math.hypot(e.x - h.x, e.z - h.z) <= h.radius + e.radius) {
@@ -735,7 +1027,6 @@ export class GameSimulation {
           }
         }
       } else {
-        // 持続ダメージハザード（血の渦）
         if (h.kind === 'blood_vortex') {
           h.tickTimer -= dt;
           if (h.tickTimer <= 0) {
@@ -772,8 +1063,8 @@ export class GameSimulation {
         }
       }
 
-      if (minD <= nearest.stats.pickupRadius) {
-        const pullSpeed = 14 + (nearest.stats.pickupRadius - minD) * 2.5;
+      if (g.magnetized || minD <= nearest.stats.pickupRadius) {
+        const pullSpeed = g.magnetized ? 30 : 15 + (nearest.stats.pickupRadius - minD) * 2.5;
         const dx = nearest.x - g.x;
         const dz = nearest.z - g.z;
         const d = minD || 0.001;
@@ -782,7 +1073,7 @@ export class GameSimulation {
         g.y = getTerrainHeight(g.x, g.z) + 0.55;
       }
 
-      if (minD <= 1.2) {
+      if (minD <= 1.35) {
         const xpGain = Math.round(g.value * nearest.stats.xpMult);
         this.gems.splice(i, 1);
         this.addTeamXp(xpGain);
@@ -796,7 +1087,7 @@ export class GameSimulation {
       const c = this.chests[i];
       for (const p of this.players) {
         if (p.downed) continue;
-        if (Math.hypot(p.x - c.x, p.z - c.z) <= 2.15) {
+        if (Math.hypot(p.x - c.x, p.z - c.z) <= 2.2) {
           this.openChest(p);
           this.chests.splice(i, 1);
           break;
@@ -809,7 +1100,6 @@ export class GameSimulation {
     const bonusXp = 90 + this.teamLevel * 18;
     this.totalRunesEarned += bonusXp;
 
-    // 進化可能な武器を最優先で進化させる
     for (const w of opener.weapons) {
       if (w.evolved) continue;
       const def = WEAPONS[w.id];
@@ -830,7 +1120,6 @@ export class GameSimulation {
       }
     }
 
-    // 進化できない場合は未最大武器を強化、なければ回復＆ボーナスルーン
     const upgradable = opener.weapons.filter((w) => w.level < WEAPONS[w.id].maxLevel);
     if (upgradable.length > 0) {
       const chosen = upgradable[Math.floor(Math.random() * upgradable.length)];
@@ -865,7 +1154,7 @@ export class GameSimulation {
     if (this.teamXp >= this.nextLevelXp && this.phase === 'playing') {
       this.teamXp -= this.nextLevelXp;
       this.teamLevel++;
-      this.nextLevelXp = Math.round(45 + this.teamLevel * 28 + Math.pow(this.teamLevel, 1.38) * 9);
+      this.nextLevelXp = Math.round(42 + this.teamLevel * 26 + Math.pow(this.teamLevel, 1.35) * 8);
       this.triggerLevelUp();
     }
   }
@@ -884,7 +1173,6 @@ export class GameSimulation {
   private generateChoicesForPlayer(player: PlayerState): UpgradeChoice[] {
     const pool: UpgradeChoice[] = [];
 
-    // 武器候補
     for (const wid of WEAPON_IDS) {
       const def = WEAPONS[wid];
       const existing = player.weapons.find((w) => w.id === wid);
@@ -914,7 +1202,6 @@ export class GameSimulation {
       }
     }
 
-    // タリスマン候補
     for (const tid of TALISMAN_IDS) {
       const def = TALISMANS[tid];
       const existing = player.talismans.find((t) => t.id === tid);
@@ -946,7 +1233,6 @@ export class GameSimulation {
       }
     }
 
-    // シャッフルして3枚選出（ペア解放の選択肢を少し優先）
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -994,18 +1280,16 @@ export class GameSimulation {
 
     player.hasPickedLevelUp = true;
 
-    // 全員選択したら再開
     if (this.players.every((p) => p.hasPickedLevelUp)) {
       for (const p of this.players) {
         p.pendingChoices = null;
         p.hasPickedLevelUp = false;
       }
       this.phase = this.pendingPauseBeforeLevel ? 'paused' : 'playing';
-      // 連続レベルアップがあれば次を処理
       if (this.phase === 'playing' && this.teamXp >= this.nextLevelXp) {
         this.teamXp -= this.nextLevelXp;
         this.teamLevel++;
-        this.nextLevelXp = Math.round(45 + this.teamLevel * 28 + Math.pow(this.teamLevel, 1.38) * 9);
+        this.nextLevelXp = Math.round(42 + this.teamLevel * 26 + Math.pow(this.teamLevel, 1.35) * 8);
         this.triggerLevelUp();
       }
     }
@@ -1025,6 +1309,7 @@ export class GameSimulation {
       isCrit,
       isPlayer: false,
     });
+    this.emitSfx(isCrit ? 'crit' : 'hit', e.x, e.z);
   }
 
   knockbackEnemy(e: EnemyState, fromX: number, fromZ: number, force: number): void {
@@ -1062,9 +1347,24 @@ export class GameSimulation {
 
   private handleEnemyDeath(e: EnemyState): void {
     this.kills++;
+    this.comboCount++;
+    this.comboTimer = COMBO_RESET_SEC;
     this.emitEvent({ type: 'death', x: e.x, y: e.y, z: e.z });
+    this.emitSfx('kill', e.x, e.z);
 
-    // ルーンドロップ（上限管理でパフォーマンス維持）
+    if (e.kind === 'gold_scarab') {
+      this.spawnPickup('magnet', e.x, e.z);
+      this.gems.push({
+        id: this.nextEntityId++,
+        x: e.x,
+        y: e.y + 0.55,
+        z: e.z,
+        value: e.xpValue,
+        tier: 2,
+      });
+      return;
+    }
+
     if (this.gems.length < 360 || e.isMiniBoss || e.isBoss) {
       const tier: 0 | 1 | 2 = e.isBoss || e.isMiniBoss ? 2 : e.xpValue >= 24 ? 1 : 0;
       this.gems.push({
@@ -1076,7 +1376,6 @@ export class GameSimulation {
         tier,
       });
     } else {
-      // 上限時は即チームXP加算で報酬を失わない
       this.addTeamXp(e.xpValue);
     }
 
@@ -1180,6 +1479,7 @@ export class GameSimulation {
       nextLevelXp: this.nextLevelXp,
       totalRunesEarned: this.totalRunesEarned,
       kills: this.kills,
+      comboCount: this.comboCount,
       bossName: boss ? ENEMY_DEFS[boss.kind].name : null,
       bossHp: boss ? Math.max(0, Math.round(boss.hp)) : 0,
       bossMaxHp: boss ? boss.maxHp : 0,
@@ -1197,6 +1497,7 @@ export class GameSimulation {
         downed: p.downed,
         reviveProgress: p.reviveProgress,
         hitFlash: p.hitFlash,
+        feverTimer: p.feverTimer,
         walkPhase: p.walkPhase,
         weapons: p.weapons.map((w) => ({ id: w.id, level: w.level, evolved: w.evolved })),
         talismans: p.talismans.map((t) => ({ id: t.id, level: t.level })),
@@ -1255,6 +1556,20 @@ export class GameSimulation {
         y: c.y,
         z: c.z,
       })),
+      props: this.props.map((pr) => ({
+        id: pr.id,
+        x: pr.x,
+        y: pr.y,
+        z: pr.z,
+      })),
+      pickups: this.pickups.map((pk) => ({
+        id: pk.id,
+        kind: pk.kind,
+        x: pk.x,
+        y: pk.y,
+        z: pk.z,
+      })),
+      graceZone: this.graceZone ? { ...this.graceZone } : null,
     };
   }
 }

@@ -31,6 +31,8 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
   background: var(--bg-obsidian);
   color: var(--text-main);
   font-family: var(--font-body);
@@ -857,7 +859,147 @@ body,
   color: var(--gold-bright);
 }
 
-/* レスポンシブ */
+/* 仮想ジョイスティック（スマホ・iPad） */
+.touch-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+}
+
+.joystick-base {
+  display: none;
+  position: fixed;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(14, 12, 9, 0.36);
+  border: 2px solid rgba(200, 169, 110, 0.62);
+  box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+}
+
+.joystick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle at 35% 35%, rgba(242, 213, 148, 0.85), rgba(160, 124, 62, 0.72));
+  border: 1px solid rgba(255, 240, 195, 0.8);
+}
+
+/* ダメージ数値ポップアップ */
+.damage-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.damage-pop {
+  position: fixed;
+  left: 0;
+  top: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  white-space: nowrap;
+  will-change: transform, opacity;
+  text-shadow: 0 2px 6px #000, 0 0 4px #000;
+}
+
+.damage-pop.normal {
+  font-size: 16px;
+  color: #f4ece0;
+}
+
+.damage-pop.crit {
+  font-size: 23px;
+  color: #ffe27a;
+  text-shadow: 0 0 12px rgba(255, 200, 65, 0.9), 0 2px 6px #000;
+}
+
+.damage-pop.player {
+  font-size: 20px;
+  color: #ff6259;
+  text-shadow: 0 0 10px rgba(220, 40, 40, 0.85), 0 2px 6px #000;
+}
+
+.damage-pop.label {
+  font-family: var(--font-body);
+  font-size: 19px;
+  color: #ffe694;
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 14px rgba(242, 200, 95, 0.9), 0 2px 8px #000;
+}
+
+/* 連撃コンボ表示 */
+.combo-wrap {
+  position: fixed;
+  right: 22px;
+  top: 44%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  pointer-events: none;
+  transition: transform 0.15s ease;
+}
+
+.combo-num {
+  font-family: var(--font-display);
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1;
+  color: #eae3d2;
+  text-shadow: 0 2px 10px #000;
+}
+
+.combo-label {
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: var(--gold);
+}
+
+.combo-wrap.tier-low .combo-num { color: #f2d594; transform: scale(1.06); }
+.combo-wrap.tier-mid .combo-num { color: #ffcb52; transform: scale(1.14); text-shadow: 0 0 14px rgba(255, 190, 60, 0.7), 0 2px 8px #000; }
+.combo-wrap.tier-high .combo-num { color: #ff8c3a; transform: scale(1.22); text-shadow: 0 0 18px rgba(255, 120, 40, 0.85), 0 2px 8px #000; }
+.combo-wrap.tier-max .combo-num { color: #ffef99; transform: scale(1.3); text-shadow: 0 0 24px rgba(255, 220, 90, 1), 0 2px 8px #000; }
+
+/* 黄金律フィーバーバー */
+.fever-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 78%;
+  margin-top: 3px;
+}
+
+.fever-label {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  color: #ffe888;
+  text-shadow: 0 0 10px rgba(255, 210, 80, 0.85), 0 1px 3px #000;
+}
+
+.fever-bar-outer {
+  width: 100%;
+  height: 6px;
+  background: rgba(20, 14, 6, 0.85);
+  border: 1px solid rgba(255, 224, 120, 0.8);
+}
+
+.fever-bar-inner {
+  height: 100%;
+  background: linear-gradient(90deg, #ff9d24, #ffe678, #fff9d2);
+  box-shadow: 0 0 10px rgba(255, 215, 90, 0.9);
+}
+
+/* レスポンシブ & タッチ端末最適化 */
 @media (max-width: 720px) {
   .class-grid,
   .choice-grid,
@@ -866,10 +1008,48 @@ body,
     grid-template-columns: 1fr;
   }
   .hp-bar-outer {
-    width: 170px;
+    width: 140px;
+  }
+  .hud-top-left {
+    top: 10px;
+    left: 10px;
+    min-width: 144px;
+  }
+  .hud-top-center {
+    top: 56px;
+    width: 56vw;
+  }
+  .hud-stats-line {
+    gap: 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .hud-timer {
+    font-size: 15px;
+  }
+  .hud-top-right {
+    top: 10px;
+    right: 10px;
+  }
+  .hud-controls {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 150px;
+  }
+  .elden-btn.small {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 11px;
   }
   .minimap-wrap {
-    width: 96px;
-    height: 96px;
+    width: 92px;
+    height: 92px;
+  }
+  .choice-card {
+    padding: 14px;
+    min-height: 88px;
+  }
+  .combo-num {
+    font-size: 28px;
   }
 }

@@ -107,4 +107,63 @@ describe('GameSimulation', () => {
     expect(atk?.playerId).toBe('p1');
     expect(atk?.weaponId).toBe('greatsword');
   });
+
+  it('大剣は逃げ方向と逆でも最寄り敵を自動照準して命中させる', () => {
+    const sim = new GameSimulation([{ id: 'p1', name: 'Hero', classId: 'vagabond' }]);
+    const p = sim.players[0];
+    p.facingX = 0;
+    p.facingZ = -1; // 北向き
+    // 背後の南側(+Z)に敵を配置
+    const enemy = sim.spawnEnemy('hollow', p.x, p.z + 3.2, 1.0);
+    const startHp = enemy.hp;
+    for (let i = 0; i < 30; i++) sim.step();
+    expect(enemy.hp).toBeLessThan(startHp);
+  });
+
+  it('壺破壊→ピックアップ取得（マグネット全吸引・フィーバー）とコンボが機能する', () => {
+    const sim = new GameSimulation([{ id: 'p1', name: 'Hero', classId: 'vagabond' }]);
+    const p = sim.players[0];
+    const pot = sim.spawnPot(p.x + 1.0, p.z);
+    expect(pot).toBeDefined();
+    sim.hitPropsInRadius(p.x + 1.0, p.z, 2.0);
+    expect(sim.pickups.length).toBeGreaterThanOrEqual(1);
+
+    // 遠くのルーンをマグネット取得で吸引状態にする
+    sim.gems.push({ id: 9999, x: p.x + 40, y: 0, z: p.z, value: 10, tier: 0 });
+    sim.applyPickup({ id: 1, kind: 'magnet', x: p.x, y: 0, z: p.z, life: 10 }, p);
+    expect(sim.gems.every((g) => g.magnetized === true)).toBe(true);
+
+    // フィーバー付与で攻撃速度2倍状態
+    sim.applyPickup({ id: 2, kind: 'fever', x: p.x, y: 0, z: p.z, life: 10 }, p);
+    expect(p.feverTimer).toBeGreaterThan(7);
+
+    // 撃破でコンボが増える
+    const e = sim.spawnEnemy('hollow', p.x + 10, p.z, 1.0);
+    sim.damageEnemy(e, 999, p, true);
+    sim.step();
+    expect(sim.comboCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('黄金スカラベがプレイヤーから逃走し、祝福の陣は5秒滞在で制圧完了する', () => {
+    const sim = new GameSimulation([{ id: 'p1', name: 'Hero', classId: 'vagabond' }]);
+    const p = sim.players[0];
+    const scarab = sim.spawnEnemy('gold_scarab', p.x + 5, p.z, 1.0);
+    const startDist = Math.hypot(scarab.x - p.x, scarab.z - p.z);
+    for (let i = 0; i < 40; i++) sim.step();
+    const endDist = Math.hypot(scarab.x - p.x, scarab.z - p.z);
+    expect(endDist).toBeGreaterThan(startDist);
+
+    // 祝福の陣制圧テスト（中心をプレイヤーに置くので同ティックで即宝箱取得＋フィーバー付与）
+    sim.drainEvents();
+    sim.graceZone = { id: 888, x: p.x, y: p.y, z: p.z, radius: 5, progress: 0, timeLeft: 30 };
+    for (let i = 0; i < 60 * 6; i++) {
+      sim.step();
+      if (!sim.graceZone) break;
+    }
+    expect(sim.graceZone).toBeNull();
+    expect(p.feverTimer).toBeGreaterThan(7);
+    const gEvents = sim.drainEvents();
+    expect(gEvents.some((e) => e.type === 'grace_complete')).toBe(true);
+    expect(sim.chests.length >= 1 || gEvents.some((e) => e.type === 'chest_opened')).toBe(true);
+  });
 });

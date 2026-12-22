@@ -99,12 +99,12 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'greatsword',
     name: '大剣の薙ぎ払い',
     evolvedName: '神狩りの黒炎大剣',
-    description: '進行方向へ重厚な弧状斬撃を放ち、敵を強く吹き飛ばす。',
+    description: '最寄りの敵へ向けて重厚な弧状斬撃を放ち、群れを吹き飛ばす。',
     evolvedDescription: '360度の黒炎斬撃を放ち、触れた敵を持続的な黒炎で焼き切る。',
     pairTalisman: 'crimson_amber',
-    baseCooldown: 1.35,
-    baseDamage: 28,
-    baseRadius: 3.8,
+    baseCooldown: 1.12,
+    baseDamage: 36,
+    baseRadius: 4.5,
     iconKey: 'icon_greatsword',
     maxLevel: 5,
   },
@@ -115,9 +115,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     description: '最寄りの敵へ向けて高速の輝石魔術弾を連射する。',
     evolvedDescription: '群れを貫き続ける極太の輝石流星を連続発射する。',
     pairTalisman: 'radagon_icon',
-    baseCooldown: 0.85,
-    baseDamage: 18,
-    baseRadius: 0.7,
+    baseCooldown: 0.72,
+    baseDamage: 22,
+    baseRadius: 0.78,
     iconKey: 'icon_glintstone',
     maxLevel: 5,
   },
@@ -128,9 +128,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     description: '敵を貫通して手元に戻る黄金の光輪を投げ放つ。',
     evolvedDescription: '巨大な3連光輪が回転しながら往復し、多段ヒットを与える。',
     pairTalisman: 'erdtree_favor',
-    baseCooldown: 1.9,
-    baseDamage: 24,
-    baseRadius: 1.25,
+    baseCooldown: 1.65,
+    baseDamage: 30,
+    baseRadius: 1.5,
     iconKey: 'icon_discus',
     maxLevel: 5,
   },
@@ -258,6 +258,7 @@ export interface EnemyDef {
   spriteKey: string;
   isMiniBoss?: boolean;
   isBoss?: boolean;
+  isScarab?: boolean;
   ranged?: boolean;
 }
 
@@ -265,34 +266,34 @@ export const ENEMY_DEFS: Record<EnemyKind, EnemyDef> = {
   hollow: {
     kind: 'hollow',
     name: 'さまよう亡者',
-    hp: 30,
-    speed: 3.1,
-    damage: 10,
+    hp: 18,
+    speed: 3.2,
+    damage: 9,
     radius: 0.72,
     height: 2.35,
-    xp: 8,
+    xp: 9,
     spriteKey: 'enemy_hollow',
   },
   rot_hound: {
     kind: 'rot_hound',
     name: '腐敗犬',
-    hp: 24,
-    speed: 4.9,
-    damage: 12,
+    hp: 15,
+    speed: 4.85,
+    damage: 11,
     radius: 0.68,
     height: 1.75,
-    xp: 10,
+    xp: 11,
     spriteKey: 'enemy_rot_hound',
   },
   soldier: {
     kind: 'soldier',
     name: 'ゴドリック兵',
-    hp: 62,
-    speed: 3.35,
-    damage: 15,
+    hp: 44,
+    speed: 3.4,
+    damage: 14,
     radius: 0.8,
     height: 2.7,
-    xp: 16,
+    xp: 18,
     spriteKey: 'enemy_soldier',
   },
   omen: {
@@ -378,6 +379,18 @@ export const ENEMY_DEFS: Record<EnemyKind, EnemyDef> = {
     spriteKey: 'boss_demigod',
     isBoss: true,
   },
+  gold_scarab: {
+    kind: 'gold_scarab',
+    name: '黄金スカラベ',
+    hp: 85,
+    speed: 5.4,
+    damage: 0,
+    radius: 0.9,
+    height: 1.75,
+    xp: 220,
+    spriteKey: 'enemy_scarab',
+    isScarab: true,
+  },
 };
 
 export const ENEMY_KIND_LIST: EnemyKind[] = [
@@ -391,6 +404,7 @@ export const ENEMY_KIND_LIST: EnemyKind[] = [
   'boss_scion',
   'boss_godskin',
   'boss_demigod',
+  'gold_scarab',
 ];
 
 export interface WaveDef {
@@ -405,8 +419,8 @@ export interface WaveDef {
 export const WAVES: WaveDef[] = [
   {
     startSec: 0,
-    spawnInterval: 1.05,
-    batchSize: 3,
+    spawnInterval: 0.76,
+    batchSize: 5,
     hpScale: 1.0,
     pool: [
       { kind: 'hollow', weight: 7 },

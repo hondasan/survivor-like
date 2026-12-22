@@ -7,6 +7,7 @@ export interface GameHUDCallbacks {
   onToggleMute: () => void;
   onVolumeChange: (val: number) => void;
   onTogglePause: () => void;
+  onResetCamera: () => void;
 }
 
 export class GameHUD {
@@ -32,6 +33,10 @@ export class GameHUD {
   private minimapCtx: CanvasRenderingContext2D;
   private muteBtn: HTMLButtonElement;
   private bannerContainer: HTMLDivElement;
+  private comboWrap: HTMLDivElement;
+  private comboNum: HTMLSpanElement;
+  private feverWrap: HTMLDivElement;
+  private feverFill: HTMLDivElement;
 
   constructor(initialVolume: number, initialMuted: boolean, callbacks: GameHUDCallbacks) {
     this.root = document.createElement('div');
@@ -65,6 +70,15 @@ export class GameHUD {
           <span id="hud-kills">撃破 0</span>
         </div>
         <div class="xp-bar-outer"><div class="xp-bar-inner" id="hud-xp-fill"></div></div>
+        <div class="fever-bar-wrap" id="hud-fever-wrap" style="display:none;">
+          <div class="fever-label">黄金律フィーバー</div>
+          <div class="fever-bar-outer"><div class="fever-bar-inner" id="hud-fever-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="combo-wrap" id="hud-combo" style="display:none;">
+        <span class="combo-num" id="hud-combo-num">0</span>
+        <span class="combo-label">COMBO</span>
       </div>
 
       <div class="hud-top-right">
@@ -73,13 +87,14 @@ export class GameHUD {
         </div>
         <div class="hud-controls">
           <input type="range" id="hud-vol" min="0" max="1" step="0.05" value="${initialVolume}" style="width:66px; accent-color:#c8a96e;" title="音量" />
+          <button class="elden-btn small" id="hud-reset-cam" title="背後へ視点リセット (R)">背後</button>
           <button class="elden-btn small" id="hud-mute">${initialMuted ? '消音' : '音'}</button>
           <button class="elden-btn small" id="hud-pause">一時停止</button>
         </div>
       </div>
 
       <div class="hud-bottom-left">
-        WASD：移動＆背後追従 ／ ホイール：距離調整 ／ Q・E・ドラッグ：視点 ／ P・ESC：停止
+        WASD / 左スティック：移動 ／ ドラッグ / 右スワイプ：視点 ／ R・背後：リセット
       </div>
 
       <div class="boss-bar-wrap" id="hud-boss" style="display:none;">
@@ -110,10 +125,15 @@ export class GameHUD {
     this.bossFill = this.root.querySelector('#hud-boss-fill')!;
     this.muteBtn = this.root.querySelector('#hud-mute')!;
     this.bannerContainer = this.root.querySelector('#hud-banners')!;
+    this.comboWrap = this.root.querySelector('#hud-combo')!;
+    this.comboNum = this.root.querySelector('#hud-combo-num')!;
+    this.feverWrap = this.root.querySelector('#hud-fever-wrap')!;
+    this.feverFill = this.root.querySelector('#hud-fever-fill')!;
 
     const mm = this.root.querySelector<HTMLCanvasElement>('#hud-minimap')!;
     this.minimapCtx = mm.getContext('2d')!;
 
+    this.root.querySelector('#hud-reset-cam')!.addEventListener('click', () => callbacks.onResetCamera());
     this.muteBtn.addEventListener('click', () => callbacks.onToggleMute());
     this.root.querySelector<HTMLInputElement>('#hud-vol')!.addEventListener('input', (e) => {
       callbacks.onVolumeChange(Number((e.target as HTMLInputElement).value));
@@ -216,6 +236,33 @@ export class GameHUD {
     this.timerText.textContent = `${m}:${s}`;
     this.killsText.textContent = `撃破 ${snap.kills}`;
 
+    // 連撃コンボ表示
+    if (snap.comboCount >= 3) {
+      this.comboWrap.style.display = 'flex';
+      this.comboNum.textContent = String(snap.comboCount);
+      const tier =
+        snap.comboCount >= 100
+          ? 'tier-max'
+          : snap.comboCount >= 60
+            ? 'tier-high'
+            : snap.comboCount >= 30
+              ? 'tier-mid'
+              : snap.comboCount >= 10
+                ? 'tier-low'
+                : '';
+      this.comboWrap.className = `combo-wrap ${tier}`;
+    } else {
+      this.comboWrap.style.display = 'none';
+    }
+
+    // フィーバーゲージ
+    if (local && local.feverTimer > 0) {
+      this.feverWrap.style.display = 'flex';
+      this.feverFill.style.width = `${Math.min(100, (local.feverTimer / 8.0) * 100)}%`;
+    } else {
+      this.feverWrap.style.display = 'none';
+    }
+
     // 大ボスHPバー
     if (snap.bossName && snap.bossMaxHp > 0 && snap.bossHp > 0) {
       this.bossWrap.style.display = 'block';
@@ -258,10 +305,45 @@ export class GameHUD {
     for (const e of snap.enemies) {
       const mx = half + e.x * scale;
       const my = half + e.z * scale;
+      if (e.kind === 'gold_scarab') {
+        ctx.fillStyle = '#ffe866';
+        ctx.beginPath();
+        ctx.arc(mx, my, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
       ctx.fillStyle = e.isBoss ? '#ff3333' : e.isMiniBoss ? '#ff8833' : 'rgba(195, 78, 65, 0.72)';
       const r = e.isBoss ? 4.2 : e.isMiniBoss ? 3.2 : 1.5;
       ctx.beginPath();
       ctx.arc(mx, my, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 祝福の陣（光輪）
+    if (snap.graceZone) {
+      const gx = half + snap.graceZone.x * scale;
+      const gy = half + snap.graceZone.z * scale;
+      ctx.strokeStyle = '#7fd6ff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 5.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // ドロップアイテム（光点）
+    for (const pk of snap.pickups) {
+      const mx = half + pk.x * scale;
+      const my = half + pk.z * scale;
+      ctx.fillStyle =
+        pk.kind === 'magnet'
+          ? '#62d9ff'
+          : pk.kind === 'fever'
+            ? '#ffe066'
+            : pk.kind === 'heal'
+              ? '#ff6677'
+              : '#fff7b0';
+      ctx.beginPath();
+      ctx.arc(mx, my, 2.8, 0, Math.PI * 2);
       ctx.fill();
     }
 

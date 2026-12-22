@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameEvent, WorldSnapshot } from '../game/types';
+import { DamageNumbers } from '../ui/DamageNumbers';
 import { AssetLoader } from './AssetLoader';
 import { BillboardPool } from './BillboardPool';
 import { EffectsRenderer } from './EffectsRenderer';
@@ -24,13 +25,13 @@ export class ThreeRenderer {
   private playerRigs: PlayerRigPool | null = null;
   private billboards: BillboardPool | null = null;
   private effects: EffectsRenderer | null = null;
+  readonly damageNumbers: DamageNumbers;
   private detachDrag: (() => void) | null = null;
   private clockTime = 0;
 
   // ゲスト側スムース補間用キャッシュ
   private smoothPlayerPos = new Map<string, { x: number; y: number; z: number }>();
   private smoothEnemyPos = new Map<number, { x: number; y: number; z: number }>();
-  private prevFocusPos: { x: number; z: number } | null = null;
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -53,6 +54,7 @@ export class ThreeRenderer {
     );
 
     this.detachDrag = this.smartCamera.attachDragControls(this.renderer.domElement);
+    this.damageNumbers = new DamageNumbers(container);
   }
 
   async init(onProgress?: (ratio: number) => void): Promise<void> {
@@ -60,7 +62,7 @@ export class ThreeRenderer {
     this.world = buildWorld(this.scene, this.assets);
     this.playerRigs = new PlayerRigPool(this.scene, this.assets);
     this.billboards = new BillboardPool(this.scene, this.assets);
-    this.effects = new EffectsRenderer(this.scene);
+    this.effects = new EffectsRenderer(this.scene, this.assets);
   }
 
   resize(width: number, height: number): void {
@@ -76,10 +78,32 @@ export class ThreeRenderer {
     for (const ev of events) {
       if (ev.type === 'attack' && ev.playerId) {
         this.playerRigs?.triggerAttack(ev.playerId, ev.weaponId);
+      } else if (ev.type === 'damage' && ev.x !== undefined && ev.z !== undefined && ev.amount !== undefined) {
+        this.damageNumbers.spawn(
+          ev.x,
+          ev.y ?? 1.5,
+          ev.z,
+          ev.isCrit ? `${ev.amount}!` : `${ev.amount}`,
+          ev.isPlayer ? 'player' : ev.isCrit ? 'crit' : 'normal'
+        );
+        if (ev.isPlayer) {
+          this.smartCamera.addShake(0.42, 0.2);
+        }
+      } else if (ev.type === 'pickup' && ev.x !== undefined && ev.z !== undefined) {
+        const label =
+          ev.pickupKind === 'magnet'
+            ? '黄金の磁力！'
+            : ev.pickupKind === 'fever'
+              ? '無双フィーバー！'
+              : ev.pickupKind === 'heal'
+                ? 'HP回復！'
+                : '古竜の落雷！';
+        this.damageNumbers.spawn(ev.x, ev.y ?? 2.0, ev.z, label, 'label');
+        if (ev.pickupKind === 'lightning') {
+          this.smartCamera.addShake(0.7, 0.4);
+        }
       } else if (ev.type === 'boss_spawn' || ev.type === 'miniboss_spawn') {
         this.smartCamera.addShake(0.65, 0.45);
-      } else if (ev.type === 'damage' && ev.isPlayer) {
-        this.smartCamera.addShake(0.42, 0.2);
       } else if (ev.type === 'sfx' && ev.sfx === 'boss_slam') {
         this.smartCamera.addShake(0.55, 0.3);
       }
@@ -107,7 +131,7 @@ export class ThreeRenderer {
     interpolate: boolean
   ): void {
     this.clockTime += dt;
-    this.world?.update(this.clockTime, dt);
+    this.world?.update(this.clockTime, dt, snapshot.elapsed, Boolean(snapshot.bossName));
 
     const alpha = interpolate ? Math.min(1, dt * 15) : 1;
 
@@ -144,23 +168,13 @@ export class ThreeRenderer {
 
     const focusPlayer = drawPlayers.find((p) => p.id === localPlayerId) ?? drawPlayers[0];
     if (focusPlayer) {
-      const movedDist = this.prevFocusPos
-        ? Math.hypot(focusPlayer.x - this.prevFocusPos.x, focusPlayer.z - this.prevFocusPos.z)
-        : 0;
-      const inputActive = keys.forward || keys.backward || keys.left || keys.right;
-      const isMoving = inputActive || movedDist > 0.005;
-      this.prevFocusPos = { x: focusPlayer.x, z: focusPlayer.z };
-
       this.smartCamera.update(
         this.camera,
         focusPlayer.x,
         focusPlayer.y,
         focusPlayer.z,
         keys,
-        dt,
-        focusPlayer.facingX,
-        focusPlayer.facingZ,
-        isMoving
+        dt
       );
     }
 
@@ -177,11 +191,21 @@ export class ThreeRenderer {
       snapshot.gems,
       snapshot.projectiles,
       snapshot.hazards,
+      snapshot.props,
+      snapshot.pickups,
+      snapshot.graceZone,
+      this.smartCamera.yaw,
       this.clockTime,
       dt
     );
 
     this.renderer.render(this.scene, this.camera);
+    this.damageNumbers.update(
+      this.camera,
+      this.renderer.domElement.clientWidth || window.innerWidth,
+      this.renderer.domElement.clientHeight || window.innerHeight,
+      dt
+    );
   }
 
   /**
@@ -222,6 +246,7 @@ export class ThreeRenderer {
 
   dispose(): void {
     this.detachDrag?.();
+    this.damageNumbers.dispose();
     this.playerRigs?.dispose();
     this.renderer.dispose();
   }

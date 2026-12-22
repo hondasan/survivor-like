@@ -784,12 +784,16 @@ export class PlayerRig {
       this.bones.capeChain[i].rotation.z = this.capeRoll[i];
     }
 
-    // 被弾フラッシュ & ダウン半透明
+    // 被弾フラッシュ & 黄金律フィーバー & ダウン半透明
     const isHit = player.hitFlash > 0.08;
+    const isFever = player.feverTimer > 0 && !player.downed;
     for (const entry of this.baseEmissive) {
       if (isHit) {
         entry.mat.emissive.setHex(0xd93a2b);
         entry.mat.emissiveIntensity = 0.85 * player.hitFlash;
+      } else if (isFever) {
+        entry.mat.emissive.setHex(0xe8b948);
+        entry.mat.emissiveIntensity = 0.45 + Math.sin(time * 12) * 0.16;
       } else {
         entry.mat.emissive.copy(entry.color);
         entry.mat.emissiveIntensity = entry.intensity;
@@ -811,6 +815,9 @@ export class PlayerRig {
       this.reviveRing.scale.set(sc, 1, sc);
       (this.aura.material as THREE.MeshBasicMaterial).color.setHex(0xffd27a);
       this.aura.scale.setScalar(1.45 + Math.sin(time * 5) * 0.14);
+    } else if (isFever) {
+      (this.aura.material as THREE.MeshBasicMaterial).color.setHex(0xffe07d);
+      this.aura.scale.setScalar(1.55 + Math.sin(time * 10) * 0.22);
     } else {
       (this.aura.material as THREE.MeshBasicMaterial).color.setHex(this.isAlly ? 0xffd778 : 0xc8a96e);
       this.aura.scale.setScalar(this.isAlly ? 1.25 : 1.0);

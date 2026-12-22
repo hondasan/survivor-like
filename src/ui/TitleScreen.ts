@@ -128,7 +128,7 @@ export class TitleScreen {
           <button class="elden-btn" id="btn-meta">祝福で強化</button>
         </div>
         <div class="title-footer-hint">
-          WASD：移動＆背後追従 ／ ホイール：距離調整 ／ Q・E・ドラッグ：視点 ／ 攻撃は完全自動
+          WASD / 左スティック：移動 ／ ドラッグ / 右スワイプ：視点 ／ R・背後ボタン：視点リセット ／ 攻撃は完全自動
         </div>
       </div>
 
