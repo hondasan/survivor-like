@@ -95,4 +95,16 @@ describe('GameSimulation', () => {
     sim.step();
     expect(sim.phase).toBe('victory');
   });
+
+  it('オート攻撃発動時にplayerIdとweaponId付きのattackイベントが発火する', () => {
+    const sim = new GameSimulation([{ id: 'p1', name: 'Hero', classId: 'vagabond' }]);
+    for (let i = 0; i < 30; i++) {
+      sim.step();
+    }
+    const events = sim.drainEvents();
+    const atk = events.find((e) => e.type === 'attack');
+    expect(atk).toBeDefined();
+    expect(atk?.playerId).toBe('p1');
+    expect(atk?.weaponId).toBe('greatsword');
+  });
 });

@@ -3,6 +3,7 @@ import type { GameEvent, WorldSnapshot } from '../game/types';
 import { AssetLoader } from './AssetLoader';
 import { BillboardPool } from './BillboardPool';
 import { EffectsRenderer } from './EffectsRenderer';
+import { PlayerRigPool } from './PlayerRig';
 import { SmartCamera, type KeyState } from './SmartCamera';
 import { buildWorld, type BuiltWorld } from './WorldBuilder';
 
@@ -20,6 +21,7 @@ export class ThreeRenderer {
   readonly assets = new AssetLoader();
 
   private world: BuiltWorld | null = null;
+  private playerRigs: PlayerRigPool | null = null;
   private billboards: BillboardPool | null = null;
   private effects: EffectsRenderer | null = null;
   private detachDrag: (() => void) | null = null;
@@ -28,6 +30,7 @@ export class ThreeRenderer {
   // ゲスト側スムース補間用キャッシュ
   private smoothPlayerPos = new Map<string, { x: number; y: number; z: number }>();
   private smoothEnemyPos = new Map<number, { x: number; y: number; z: number }>();
+  private prevFocusPos: { x: number; z: number } | null = null;
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -55,6 +58,7 @@ export class ThreeRenderer {
   async init(onProgress?: (ratio: number) => void): Promise<void> {
     await this.assets.loadAll(onProgress);
     this.world = buildWorld(this.scene, this.assets);
+    this.playerRigs = new PlayerRigPool(this.scene, this.assets);
     this.billboards = new BillboardPool(this.scene, this.assets);
     this.effects = new EffectsRenderer(this.scene);
   }
@@ -70,7 +74,9 @@ export class ThreeRenderer {
   handleEvents(events: GameEvent[]): void {
     this.effects?.handleEvents(events);
     for (const ev of events) {
-      if (ev.type === 'boss_spawn' || ev.type === 'miniboss_spawn') {
+      if (ev.type === 'attack' && ev.playerId) {
+        this.playerRigs?.triggerAttack(ev.playerId, ev.weaponId);
+      } else if (ev.type === 'boss_spawn' || ev.type === 'miniboss_spawn') {
         this.smartCamera.addShake(0.65, 0.45);
       } else if (ev.type === 'damage' && ev.isPlayer) {
         this.smartCamera.addShake(0.42, 0.2);
@@ -138,22 +144,33 @@ export class ThreeRenderer {
 
     const focusPlayer = drawPlayers.find((p) => p.id === localPlayerId) ?? drawPlayers[0];
     if (focusPlayer) {
+      const movedDist = this.prevFocusPos
+        ? Math.hypot(focusPlayer.x - this.prevFocusPos.x, focusPlayer.z - this.prevFocusPos.z)
+        : 0;
+      const inputActive = keys.forward || keys.backward || keys.left || keys.right;
+      const isMoving = inputActive || movedDist > 0.005;
+      this.prevFocusPos = { x: focusPlayer.x, z: focusPlayer.z };
+
       this.smartCamera.update(
         this.camera,
         focusPlayer.x,
         focusPlayer.y,
         focusPlayer.z,
         keys,
-        dt
+        dt,
+        focusPlayer.facingX,
+        focusPlayer.facingZ,
+        isMoving
       );
     }
 
+    this.playerRigs?.sync(drawPlayers, localPlayerId, this.clockTime, dt);
     this.billboards?.sync(
       this.camera,
-      drawPlayers,
+      focusPlayer?.x ?? 0,
+      focusPlayer?.z ?? 0,
       drawEnemies,
       snapshot.chests,
-      localPlayerId,
       this.clockTime
     );
     this.effects?.sync(
@@ -205,6 +222,7 @@ export class ThreeRenderer {
 
   dispose(): void {
     this.detachDrag?.();
+    this.playerRigs?.dispose();
     this.renderer.dispose();
   }
 }

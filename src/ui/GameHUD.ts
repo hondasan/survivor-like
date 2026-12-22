@@ -79,7 +79,7 @@ export class GameHUD {
       </div>
 
       <div class="hud-bottom-left">
-        WASD：移動 ／ Q・E・ドラッグ：視点 ／ P・ESC：停止
+        WASD：移動＆背後追従 ／ ホイール：距離調整 ／ Q・E・ドラッグ：視点 ／ P・ESC：停止
       </div>
 
       <div class="boss-bar-wrap" id="hud-boss" style="display:none;">

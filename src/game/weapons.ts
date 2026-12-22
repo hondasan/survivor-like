@@ -52,6 +52,12 @@ function fireWeapon(sim: GameSimulation, player: PlayerState, slot: WeaponSlot):
   const baseDmg = def.baseDamage * dmgMult;
   const py = getTerrainHeight(player.x, player.z) + 1.15;
 
+  sim.emitEvent({
+    type: 'attack',
+    playerId: player.id,
+    weaponId: slot.id,
+  });
+
   switch (slot.id) {
     case 'greatsword': {
       const fLen = Math.hypot(player.facingX, player.facingZ) || 1;

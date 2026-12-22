@@ -17,17 +17,21 @@ export function buildWorld(scene: THREE.Scene, assets: AssetLoader): BuiltWorld 
   scene.background = new THREE.Color(0x101114);
   scene.fog = new THREE.FogExp2(fogColor.getHex(), 0.0105);
 
-  // ライティング
-  const hemi = new THREE.HemisphereLight(0x8899aa, 0x2c2419, 0.95);
+  // ライティング（3Dプレイヤー背面鎧・マントの輪郭と鉄光沢が美しく浮かぶバランス）
+  const hemi = new THREE.HemisphereLight(0x9fb0c4, 0x3b3124, 1.32);
   scene.add(hemi);
 
-  const erdtreeDir = new THREE.DirectionalLight(0xffd28a, 1.55);
+  const erdtreeDir = new THREE.DirectionalLight(0xffd68e, 1.9);
   erdtreeDir.position.set(22, 58, -110);
   scene.add(erdtreeDir);
 
-  const rimLight = new THREE.DirectionalLight(0x6e85a8, 0.55);
-  rimLight.position.set(-40, 26, 55);
+  const rimLight = new THREE.DirectionalLight(0xaec0d8, 1.15);
+  rimLight.position.set(-28, 30, 62);
   scene.add(rimLight);
+
+  const backFill = new THREE.DirectionalLight(0xc8ab78, 0.72);
+  backFill.position.set(32, 18, 48);
+  scene.add(backFill);
 
   // 起伏のある荒野地形
   const groundTex = assets.getTexture('ground_tile');

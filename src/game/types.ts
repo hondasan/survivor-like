@@ -238,6 +238,7 @@ export interface ClientInput {
 export interface GameEvent {
   type:
     | 'sfx'
+    | 'attack'
     | 'damage'
     | 'death'
     | 'level_up'
